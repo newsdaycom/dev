@@ -1,38 +1,81 @@
 #!/bin/bash
 
-## end setup on fail
-set -e
+set -euo pipefail
 
-echo "Installing Homebrew"
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+echo "🔧 Starting environment setup for macOS Sequoia..."
 
+# Detect shell and profile
+SHELL_NAME=$(basename "$SHELL")
+if [[ "$SHELL_NAME" == "zsh" ]]; then
+    PROFILE_FILE="$HOME/.zprofile"
+elif [[ "$SHELL_NAME" == "bash" ]]; then
+    PROFILE_FILE="$HOME/.bash_profile"
+else
+    echo "⚠️ Unsupported shell: $SHELL_NAME"
+    exit 1
+fi
+
+# Install Homebrew if missing
+if ! command -v brew >/dev/null 2>&1; then
+    echo "📦 Installing Homebrew..."
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+else
+    echo "✅ Homebrew already installed"
+fi
+
+# Add Homebrew to shell environment
 if [[ "$(uname -m)" == "arm64" ]]; then
-    echo "Arm64 detected, adding homebrew to path"
-    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.profile
+    echo "🍎 Detected Apple Silicon (arm64) - configuring Homebrew path"
+    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> "$PROFILE_FILE"
     eval "$(/opt/homebrew/bin/brew shellenv)"
-    source ~/.profile
+else
+    echo "🖥 Detected Intel - configuring Homebrew path"
+    echo 'eval "$(/usr/local/bin/brew shellenv)"' >> "$PROFILE_FILE"
+    eval "$(/usr/local/bin/brew shellenv)"
+fi
+
+# Refresh terminal
+clear
+
+# Install CLI tools
+echo "📦 Installing CLI tools: awscli, node@20, python"
+brew install awscli node@20 python || true
+brew upgrade awscli node@20 python || true
+
+# Ensure node@20 is in PATH
+NODE_PATH="$(brew --prefix node@20)/bin"
+if [[ ":$PATH:" != *":$NODE_PATH:"* ]]; then
+    echo "🔧 Adding node@20 to PATH"
+    echo "export PATH=\"$NODE_PATH:\$PATH\"" >> "$PROFILE_FILE"
+    export PATH="$NODE_PATH:$PATH"
+fi
+
+# Install yarn globally
+echo "📦 Installing yarn via npm"
+sudo npm install -g yarn
+
+# Install GUI apps
+echo "🖥 Installing GUI apps via Homebrew Cask..."
+brew install --cask \
+    mysqlworkbench \
+    firefox \
+    sublime-text \
+    postman \
+    visual-studio-code \
+    docker
+
+# Optional health check
+brew doctor || true
+
+# Install Oh My Zsh (only if using zsh)
+if [[ "$SHELL_NAME" == "zsh" ]]; then
+    if [[ ! -d "$HOME/.oh-my-zsh" ]]; then
+        echo "🎩 Installing Oh My Zsh"
+        curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh | sh
+    else
+        echo "✅ Oh My Zsh already installed"
+    fi
 fi
 
 clear
-
-echo "Installing awscli, nodejs, python, cask"
-brew install --force awscli node@20 python cask
-brew upgrade --force awscli node@20 python cask
-echo 'export PATH=/usr/local/opt/node@20/bin:$PATH' >> ~/.zprofile
-source ~/.zprofile
-
-clear
-echo "Installing yarn"
-sudo npm i -g yarn
-
-echo "Install mysqlworkbench, firefox, sublime text, cyberduck, vscode, docker"
-brew install --cask --force mysqlworkbench firefox sublime-text postman cyberduck visual-studio-code docker
-clear
-
-brew doctor
-
-echo "Installing Oh My ZSH"
-curl -L http://install.ohmyz.sh | sh
-clear
-
-echo "Install complete!"
+echo "✅ Setup complete for macOS Sequoia!"
