@@ -17,14 +17,25 @@ Required CLI tools:
 Best-effort GUI applications:
 
 - MySQL Workbench
+- iTerm2
 - Firefox
+- Google Chrome
+- Spotify
 - Sublime Text
 - Postman
 - Cyberduck
 - Visual Studio Code
 - Docker
+- ChatGPT
+- Zoom
+- Adobe Creative Cloud
+- Microsoft Office 365
 
-If a GUI app is already present in `/Applications` or `/System/Applications`, the setup script skips that app instead of failing.
+If a GUI app is already present in `/Applications` or `/System/Applications`, the setup script skips that app instead of failing. Package-style installers such as Zoom, Adobe Creative Cloud, and Microsoft Office 365 also use known installed app or folder paths to avoid reinstalling IT-provided software.
+
+Additional best-effort developer tools:
+
+- Codex CLI
 
 Run:
 
@@ -51,3 +62,5 @@ Copy the public key printed by the script and add it to your GitHub account.
 These commands execute scripts directly from this repository's `master` branch. Review the scripts first when making changes or troubleshooting setup behavior.
 
 The setup script uses Node 24 and Corepack. Yarn is activated through Corepack instead of being installed globally with `sudo npm`.
+
+ChatGPT is installed as the desktop app. Codex is installed as the terminal CLI exposed through the `codex` command.

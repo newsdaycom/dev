@@ -15,6 +15,8 @@ Side effects:
   - Installs Homebrew when missing.
   - Installs or upgrades required Homebrew formulae.
   - Installs missing Homebrew cask applications.
+  - Skips package-style casks when a known installed app or folder is present.
+  - Installs the Codex CLI when the codex command is missing.
   - Adds Homebrew and Node 24 path setup to ~/.zprofile idempotently.
   - Enables Corepack for Yarn support.
   - Installs Oh My Zsh when it is not already present.
@@ -140,6 +142,50 @@ install_cask_if_needed() {
   fi
 }
 
+# Install a package-style cask best-effort, skipping when a known app or folder exists.
+install_package_cask_if_needed() {
+  local cask="$1"
+  local display_name="$2"
+  local installed_path="$3"
+
+  if brew list --cask "$cask" >/dev/null 2>&1; then
+    log "$display_name already installed by Homebrew"
+    return
+  fi
+
+  if [[ -e "$installed_path" ]]; then
+    log "$display_name already present; skipping Homebrew cask"
+    return
+  fi
+
+  log "Installing $display_name"
+  if ! brew install --cask "$cask"; then
+    warn "Could not install $display_name. Continuing because this cask is best-effort."
+  fi
+}
+
+# Install a binary-providing cask best-effort, skipping tools already on PATH.
+install_binary_cask_if_needed() {
+  local cask="$1"
+  local display_name="$2"
+  local command_name="$3"
+
+  if brew list --cask "$cask" >/dev/null 2>&1; then
+    log "$display_name already installed by Homebrew"
+    return
+  fi
+
+  if command -v "$command_name" >/dev/null 2>&1; then
+    log "$display_name command already present; skipping Homebrew cask"
+    return
+  fi
+
+  log "Installing $display_name"
+  if ! brew install --cask "$cask"; then
+    warn "Could not install $display_name. Continuing because this cask is best-effort."
+  fi
+}
+
 # Install Oh My Zsh only when it is not already present.
 install_oh_my_zsh() {
   if [[ -d "${HOME}/.oh-my-zsh" ]]; then
@@ -163,12 +209,20 @@ configure_node_path
 enable_corepack
 
 install_cask_if_needed mysqlworkbench "MySQLWorkbench"
+install_cask_if_needed iterm2 "iTerm"
 install_cask_if_needed firefox "Firefox"
+install_cask_if_needed google-chrome "Google Chrome"
+install_cask_if_needed spotify "Spotify"
 install_cask_if_needed sublime-text "Sublime Text"
 install_cask_if_needed postman "Postman"
 install_cask_if_needed cyberduck "Cyberduck"
 install_cask_if_needed visual-studio-code "Visual Studio Code"
 install_cask_if_needed docker "Docker"
+install_cask_if_needed chatgpt "ChatGPT"
+install_package_cask_if_needed zoom "Zoom" "/Applications/zoom.us.app"
+install_package_cask_if_needed adobe-creative-cloud "Adobe Creative Cloud" "/Applications/Adobe Creative Cloud"
+install_package_cask_if_needed microsoft-office "Microsoft Office 365" "/Applications/Microsoft Word.app"
+install_binary_cask_if_needed codex "Codex CLI" codex
 
 brew doctor || warn "brew doctor reported issues. Review the output above when setup completes."
 
