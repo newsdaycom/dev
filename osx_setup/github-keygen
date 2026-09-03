@@ -1,20 +1,79 @@
 #!/bin/bash
 
-###### SETTINGS ##############
-KEY_NAME=github
-CONFIG_PATH=~/.ssh/
-CONFIG_FILE=$CONFIG_PATH/config
-###############################
+: <<'DOC'
+Newsday GitHub SSH key setup.
 
-mkdir -p $CONFIG_PATH
+Target platform:
+  Newly issued, newly imaged Newsday Apple Silicon laptops.
 
-ssh-keygen -t rsa -f ~/.ssh/$KEY_NAME -q -P ""
+Assumptions:
+  - The developer needs a dedicated SSH key for github.com.
+  - The default key name is "github".
+  - Existing keys should not be overwritten automatically.
 
-echo "Host github.com
-	User git
-	IdentityFile ~/.ssh/$KEY_NAME
-" >> $CONFIG_FILE
+Side effects:
+  - Creates ~/.ssh when missing.
+  - Generates ~/.ssh/github and ~/.ssh/github.pub when missing.
+  - Adds a managed github.com block to ~/.ssh/config when missing.
+  - Prints the public key so it can be added to GitHub.
 
-chmod 600 $CONFIG_FILE
+Usage:
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/newsdaycom/dev/master/osx_setup/github-keygen)"
+DOC
 
-cat ~/.ssh/$KEY_NAME.pub
+set -euo pipefail
+
+KEY_NAME="github"
+SSH_DIR="${HOME}/.ssh"
+KEY_PATH="${SSH_DIR}/${KEY_NAME}"
+CONFIG_FILE="${SSH_DIR}/config"
+
+# Print a setup step in a consistent, easy-to-scan format.
+log() {
+  printf '\n==> %s\n' "$1"
+}
+
+# Create the SSH directory and config file with OpenSSH-friendly permissions.
+prepare_ssh_files() {
+  mkdir -p "$SSH_DIR"
+  chmod 700 "$SSH_DIR"
+  touch "$CONFIG_FILE"
+  chmod 600 "$CONFIG_FILE"
+}
+
+# Generate a modern GitHub key, refusing to overwrite an existing keypair.
+generate_key() {
+  if [[ -f "$KEY_PATH" || -f "${KEY_PATH}.pub" ]]; then
+    log "Existing GitHub SSH key found at $KEY_PATH"
+    return
+  fi
+
+  log "Generating GitHub SSH key"
+  ssh-keygen -t ed25519 -f "$KEY_PATH" -q -N "" -C "github"
+  chmod 600 "$KEY_PATH"
+  chmod 644 "${KEY_PATH}.pub"
+}
+
+# Add the github.com SSH host configuration only when it is not already present.
+configure_github_host() {
+  if grep -Eq '^[[:space:]]*Host[[:space:]]+github\.com([[:space:]]|$)' "$CONFIG_FILE"; then
+    log "github.com SSH config already present"
+    return
+  fi
+
+  log "Adding github.com SSH config"
+  cat >> "$CONFIG_FILE" <<EOF
+
+Host github.com
+  User git
+  IdentityFile ${KEY_PATH}
+  IdentitiesOnly yes
+EOF
+}
+
+prepare_ssh_files
+generate_key
+configure_github_host
+
+log "GitHub public key"
+cat "${KEY_PATH}.pub"

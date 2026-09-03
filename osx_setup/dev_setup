@@ -1,38 +1,177 @@
 #!/bin/bash
 
-## end setup on fail
-set -e
+: <<'DOC'
+Newsday macOS developer workstation setup.
 
-echo "Installing Homebrew"
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+Target platform:
+  Newly issued, newly imaged Newsday Apple Silicon laptops.
 
-if [[ "$(uname -m)" == "arm64" ]]; then
-    echo "Arm64 detected, adding homebrew to path"
-    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.profile
-    eval "$(/opt/homebrew/bin/brew shellenv)"
-    source ~/.profile
-fi
+Assumptions:
+  - Homebrew should live at /opt/homebrew.
+  - CLI tools are required for development work and should fail loudly.
+  - GUI apps may already be installed by IT and should not stop setup.
 
-clear
+Side effects:
+  - Installs Homebrew when missing.
+  - Installs or upgrades required Homebrew formulae.
+  - Installs missing Homebrew cask applications.
+  - Adds Homebrew and Node 24 path setup to ~/.zprofile idempotently.
+  - Enables Corepack for Yarn support.
+  - Installs Oh My Zsh when it is not already present.
 
-echo "Installing awscli, nodejs, python, cask"
-brew install --force awscli node@20 python cask
-brew upgrade --force awscli node@20 python cask
-echo 'export PATH=/usr/local/opt/node@20/bin:$PATH' >> ~/.zprofile
-source ~/.zprofile
+Usage:
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/newsdaycom/dev/master/osx_setup/dev_setup)"
+DOC
 
-clear
-echo "Installing yarn"
-sudo npm i -g yarn
+set -euo pipefail
 
-echo "Install mysqlworkbench, firefox, sublime text, cyberduck, vscode, docker"
-brew install --cask --force mysqlworkbench firefox sublime-text postman cyberduck visual-studio-code docker
-clear
+BREW_BIN="/opt/homebrew/bin/brew"
+ZPROFILE="${HOME}/.zprofile"
+REQUIRED_FORMULAE=(awscli node@24 python)
 
-brew doctor
+# Print a setup step in a consistent, easy-to-scan format.
+log() {
+  printf '\n==> %s\n' "$1"
+}
 
-echo "Installing Oh My ZSH"
-curl -L http://install.ohmyz.sh | sh
-clear
+# Print a non-fatal warning and keep going.
+warn() {
+  printf '\nWarning: %s\n' "$1" >&2
+}
 
-echo "Install complete!"
+# Stop early when the script is run outside its supported laptop platform.
+require_apple_silicon_macos() {
+  if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
+    printf 'This setup script is intended for Newsday-issued Apple Silicon Macs only.\n' >&2
+    exit 1
+  fi
+}
+
+# Append a line to a shell profile only when the exact line is not already present.
+append_once() {
+  local line="$1"
+  local file="$2"
+
+  touch "$file"
+
+  if ! grep -Fqx "$line" "$file"; then
+    printf '%s\n' "$line" >> "$file"
+  fi
+}
+
+# Install Homebrew only when it is not already available.
+ensure_homebrew() {
+  if [[ -x "$BREW_BIN" ]]; then
+    log "Homebrew already installed"
+    return
+  fi
+
+  log "Installing Homebrew"
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+  if [[ ! -x "$BREW_BIN" ]]; then
+    printf 'Homebrew was not found at %s after install.\n' "$BREW_BIN" >&2
+    exit 1
+  fi
+}
+
+# Make Homebrew available in this process and future zsh login shells.
+configure_homebrew_path() {
+  log "Configuring Homebrew shell environment"
+  append_once 'eval "$(/opt/homebrew/bin/brew shellenv)"' "$ZPROFILE"
+  eval "$("$BREW_BIN" shellenv)"
+}
+
+# Install or upgrade a required Homebrew formula.
+install_required_formula() {
+  local formula="$1"
+
+  if brew list --formula "$formula" >/dev/null 2>&1; then
+    log "Upgrading $formula"
+    brew upgrade "$formula"
+  else
+    log "Installing $formula"
+    brew install "$formula"
+  fi
+}
+
+# Add Node 24 to PATH for the current process and future zsh login shells.
+configure_node_path() {
+  local node_prefix
+  node_prefix="$(brew --prefix node@24)"
+
+  log "Configuring Node 24 path"
+  append_once "export PATH=\"${node_prefix}/bin:\$PATH\"" "$ZPROFILE"
+  export PATH="${node_prefix}/bin:${PATH}"
+}
+
+# Enable Corepack so projects can use Yarn without a global npm install.
+enable_corepack() {
+  log "Enabling Corepack"
+  corepack enable
+  corepack prepare yarn@stable --activate
+}
+
+# Return success when a macOS app bundle already exists outside Homebrew.
+app_bundle_exists() {
+  local app_name="$1"
+
+  [[ -d "/Applications/${app_name}.app" || -d "/System/Applications/${app_name}.app" ]]
+}
+
+# Install a GUI app cask best-effort, skipping apps already installed by IT.
+install_cask_if_needed() {
+  local cask="$1"
+  local app_name="$2"
+
+  if brew list --cask "$cask" >/dev/null 2>&1; then
+    log "$app_name already installed by Homebrew"
+    return
+  fi
+
+  if app_bundle_exists "$app_name"; then
+    log "$app_name already present; skipping Homebrew cask"
+    return
+  fi
+
+  log "Installing $app_name"
+  if ! brew install --cask "$cask"; then
+    warn "Could not install $app_name. Continuing because GUI apps are best-effort."
+  fi
+}
+
+# Install Oh My Zsh only when it is not already present.
+install_oh_my_zsh() {
+  if [[ -d "${HOME}/.oh-my-zsh" ]]; then
+    log "Oh My Zsh already installed"
+    return
+  fi
+
+  log "Installing Oh My Zsh"
+  sh -c "$(curl -fsSL https://install.ohmyz.sh/)" "" --unattended
+}
+
+require_apple_silicon_macos
+ensure_homebrew
+configure_homebrew_path
+
+for formula in "${REQUIRED_FORMULAE[@]}"; do
+  install_required_formula "$formula"
+done
+
+configure_node_path
+enable_corepack
+
+install_cask_if_needed mysqlworkbench "MySQLWorkbench"
+install_cask_if_needed firefox "Firefox"
+install_cask_if_needed sublime-text "Sublime Text"
+install_cask_if_needed postman "Postman"
+install_cask_if_needed cyberduck "Cyberduck"
+install_cask_if_needed visual-studio-code "Visual Studio Code"
+install_cask_if_needed docker "Docker"
+
+brew doctor || warn "brew doctor reported issues. Review the output above when setup completes."
+
+install_oh_my_zsh
+
+log "Install complete"
