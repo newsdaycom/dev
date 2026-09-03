@@ -12,14 +12,16 @@ Assumptions:
   - GUI apps may already be installed by IT and should not stop setup.
 
 Side effects:
+  - Installs Oh My Zsh first from a Bash bootstrap phase.
+  - Runs the remaining setup in zsh.
   - Installs Homebrew when missing.
   - Installs or upgrades required Homebrew formulae.
   - Installs missing Homebrew cask applications.
   - Skips package-style casks when a known installed app or folder is present.
   - Installs the Codex CLI when the codex command is missing.
-  - Adds Homebrew and Node 24 path setup to ~/.zprofile idempotently.
+  - Adds Homebrew and Node 24 path setup to a managed shell env file.
+  - Sources the managed shell env file from ~/.zprofile and ~/.zshrc idempotently.
   - Enables Corepack for Yarn support.
-  - Installs Oh My Zsh when it is not already present.
 
 Usage:
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/newsdaycom/dev/master/osx_setup/dev_setup)"
@@ -27,8 +29,48 @@ DOC
 
 set -euo pipefail
 
+# Print a setup step in a consistent, easy-to-scan format.
+log() {
+  printf '\n==> %s\n' "$1"
+}
+
+# Stop early when the script is run outside its supported laptop platform.
+require_apple_silicon_macos() {
+  if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
+    printf 'This setup script is intended for Newsday-issued Apple Silicon Macs only.\n' >&2
+    exit 1
+  fi
+}
+
+# Install Oh My Zsh before handing the rest of setup to zsh.
+install_oh_my_zsh() {
+  if [[ -d "${HOME}/.oh-my-zsh" ]]; then
+    log "Oh My Zsh already installed"
+    return
+  fi
+
+  log "Installing Oh My Zsh"
+  sh -c "$(curl -fsSL https://install.ohmyz.sh/)" "" --unattended
+}
+
+require_apple_silicon_macos
+install_oh_my_zsh
+
+log "Continuing setup in zsh"
+/bin/zsh -s <<'ZSH_SETUP'
+: <<'DOC'
+Newsday macOS developer workstation setup, zsh phase.
+
+This phase runs after Oh My Zsh is installed. It configures zsh startup files,
+installs Homebrew-managed tools, and performs best-effort GUI application setup.
+DOC
+
+set -euo pipefail
+
 BREW_BIN="/opt/homebrew/bin/brew"
+SHELL_ENV_FILE="${HOME}/.newsday-dev-env"
 ZPROFILE="${HOME}/.zprofile"
+ZSHRC="${HOME}/.zshrc"
 REQUIRED_FORMULAE=(awscli node@24 python)
 
 # Print a setup step in a consistent, easy-to-scan format.
@@ -61,6 +103,16 @@ append_once() {
   fi
 }
 
+# Source the Newsday-managed environment from zsh login and interactive shells.
+configure_shell_profiles() {
+  local source_line="source \"${SHELL_ENV_FILE}\""
+
+  log "Configuring zsh profile files"
+  touch "$SHELL_ENV_FILE"
+  append_once "$source_line" "$ZPROFILE"
+  append_once "$source_line" "$ZSHRC"
+}
+
 # Install Homebrew only when it is not already available.
 ensure_homebrew() {
   if [[ -x "$BREW_BIN" ]]; then
@@ -77,10 +129,10 @@ ensure_homebrew() {
   fi
 }
 
-# Make Homebrew available in this process and future zsh login shells.
+# Make Homebrew available in this process and future zsh shells.
 configure_homebrew_path() {
   log "Configuring Homebrew shell environment"
-  append_once 'eval "$(/opt/homebrew/bin/brew shellenv)"' "$ZPROFILE"
+  append_once 'eval "$(/opt/homebrew/bin/brew shellenv)"' "$SHELL_ENV_FILE"
   eval "$("$BREW_BIN" shellenv)"
 }
 
@@ -97,13 +149,13 @@ install_required_formula() {
   fi
 }
 
-# Add Node 24 to PATH for the current process and future zsh login shells.
+# Add Node 24 to PATH for the current process and future zsh shells.
 configure_node_path() {
   local node_prefix
   node_prefix="$(brew --prefix node@24)"
 
   log "Configuring Node 24 path"
-  append_once "export PATH=\"${node_prefix}/bin:\$PATH\"" "$ZPROFILE"
+  append_once "export PATH=\"${node_prefix}/bin:\$PATH\"" "$SHELL_ENV_FILE"
   export PATH="${node_prefix}/bin:${PATH}"
 }
 
@@ -186,18 +238,8 @@ install_binary_cask_if_needed() {
   fi
 }
 
-# Install Oh My Zsh only when it is not already present.
-install_oh_my_zsh() {
-  if [[ -d "${HOME}/.oh-my-zsh" ]]; then
-    log "Oh My Zsh already installed"
-    return
-  fi
-
-  log "Installing Oh My Zsh"
-  sh -c "$(curl -fsSL https://install.ohmyz.sh/)" "" --unattended
-}
-
 require_apple_silicon_macos
+configure_shell_profiles
 ensure_homebrew
 configure_homebrew_path
 
@@ -226,6 +268,5 @@ install_binary_cask_if_needed codex "Codex CLI" codex
 
 brew doctor || warn "brew doctor reported issues. Review the output above when setup completes."
 
-install_oh_my_zsh
-
 log "Install complete"
+ZSH_SETUP

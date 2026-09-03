@@ -6,7 +6,7 @@ These scripts assume modern Apple Silicon Macs managed by Newsday IT. They are d
 
 ## Main macOS Setup
 
-Installs Homebrew when missing, configures the Homebrew shell environment, installs required CLI tools, enables Corepack/Yarn support, and installs missing GUI applications.
+Runs from a simple Bash invocation, installs Oh My Zsh first when missing, then continues the remaining setup in zsh. The zsh phase installs Homebrew when missing, configures the shell environment, installs required CLI tools, enables Corepack/Yarn support, and installs missing GUI applications.
 
 Required CLI tools:
 
@@ -64,3 +64,7 @@ These commands execute scripts directly from this repository's `master` branch. 
 The setup script uses Node 24 and Corepack. Yarn is activated through Corepack instead of being installed globally with `sudo npm`.
 
 ChatGPT is installed as the desktop app. Codex is installed as the terminal CLI exposed through the `codex` command.
+
+The setup script starts in Bash only long enough to install Oh My Zsh, then hands off to zsh for the rest of the workstation setup.
+
+The zsh phase writes Homebrew and Node path setup to `~/.newsday-dev-env`, then sources that file from both `~/.zprofile` and `~/.zshrc` so login shells and Oh My Zsh interactive shells get the same environment.
